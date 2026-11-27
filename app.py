@@ -2316,16 +2316,90 @@ app.view_functions["insertar_anuncio"] = idempotente(mysql, "crear_anuncio")(app
 app.view_functions["nueva_sesion"] = idempotente(mysql, "crear_asistencia")(app.view_functions["nueva_sesion"])
 app.view_functions["nueva_sesion_voluntarios"] = idempotente(mysql, "crear_asistencia_voluntarios")(app.view_functions["nueva_sesion_voluntarios"])
 
-if __name__ == "__main__":
+@app.route("/traer_asignaciones_voluntarios", methods=["GET"])
+@cross_origin()
+def traer_asignaciones_voluntarios():
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("SELECT id,usuario_idusuario,proyectos_idproyecto FROM usuario_proyecto ORDER BY usuario_idusuario,proyectos_idproyecto")
+        return jsonify([{"id": f[0], "usuarioId": f[1], "proyectoId": f[2]} for f in cursor.fetchall()]), 200
+    except Exception:
+        app.logger.exception("Error al consultar vínculos voluntario-proyecto")
+        return jsonify(error="No se pudieron consultar las asignaciones."), 503
+    finally:
+        cursor.close()
 
-    port = int(
-        os.environ.get(
-            "PORT",
-            5000
-        )
-    )
 
-    app.run(
-        host="0.0.0.0",
-        port=port
-    )
+@app.route("/asignar_voluntario_proyecto", methods=["POST"])
+@cross_origin()
+def asignar_voluntario_proyecto():
+    datos = request.get_json(silent=True) or {}
+    try:
+        usuario_id = cuentas.entero(datos.get("usuario_idusuario"), 1)
+        proyecto_id = cuentas.entero(datos.get("proyectos_idproyecto"), 1)
+    except (ValueError, TypeError):
+        return jsonify(error="El usuario y el proyecto son inválidos."), 400
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("SELECT idusuario,perfil,activo FROM usuario WHERE idusuario=%s", (usuario_id,))
+        usuario = cursor.fetchone()
+        if usuario is None:
+            return jsonify(error="El usuario no existe."), 404
+        if str(usuario[1]).strip().lower() != "voluntario" or usuario[2] != 1:
+            return jsonify(error="Solo se pueden vincular voluntarios activos."), 400
+        cursor.execute("SELECT idproyecto FROM proyectos WHERE idproyecto=%s", (proyecto_id,))
+        if cursor.fetchone() is None:
+            return jsonify(error="El proyecto no existe."), 404
+        cursor.execute("SELECT id FROM usuario_proyecto WHERE usuario_idusuario=%s AND proyectos_idproyecto=%s LIMIT 1", (usuario_id, proyecto_id))
+        existente = cursor.fetchone()
+        if existente:
+            return jsonify(resultado="El voluntario ya está vinculado", id=existente[0]), 200
+        cursor.execute("INSERT INTO usuario_proyecto (usuario_idusuario,proyectos_idproyecto) VALUES (%s,%s)", (usuario_id, proyecto_id))
+        mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "asignacion", "Usuarios", "Asignó un voluntario a un proyecto.")
+        return jsonify(resultado="Voluntario vinculado correctamente", id=cursor.lastrowid), 201
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al vincular voluntario")
+        return jsonify(error="No se pudo vincular el voluntario."), 500
+    finally:
+        cursor.close()
+
+
+@app.route("/eliminar_asignacion_voluntario/<int:id>", methods=["DELETE"])
+@cross_origin()
+def eliminar_asignacion_voluntario(id):
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("DELETE FROM usuario_proyecto WHERE id=%s", (id,))
+        mysql.connection.commit()
+        if cursor.rowcount == 0:
+            return jsonify(error="Asignación no encontrada."), 404
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Usuarios", "Eliminó una asignación voluntario-proyecto.")
+        return jsonify(resultado="Vínculo eliminado correctamente"), 200
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al eliminar vínculo")
+        return jsonify(error="No se pudo eliminar el vínculo."), 500
+    finally:
+        cursor.close()
+
+
+@app.route("/traer_voluntarios_proyecto/<int:idproyecto>", methods=["GET"])
+@cross_origin()
+def traer_voluntarios_proyecto(idproyecto):
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT u.idusuario,u.nombre,u.apellido,u.mail,u.perfil,u.activo
+            FROM usuario u INNER JOIN usuario_proyecto up ON up.usuario_idusuario=u.idusuario
+            WHERE up.proyectos_idproyecto=%s AND u.activo=1
+              AND LOWER(TRIM(u.perfil))='voluntario'
+            ORDER BY u.apellido,u.nombre
+        """, (idproyecto,))
+        return jsonify([{"idusuario": f[0], "nombre": f[1], "apellido": f[2], "mail": f[3], "perfil": f[4], "activo": f[5]} for f in cursor.fetchall()]), 200
+    except Exception:
+        app.logger.exception("Error al consultar voluntarios vinculados")
+        return jsonify(error="No se pudieron consultar los voluntarios vinculados."), 503
+    finally:
+        cursor.close()
