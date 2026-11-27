@@ -59,7 +59,7 @@ def guardar(mysql):
 
         cursor = mysql.connection.cursor()
         cursor.execute(
-            """SELECT idsesion_voluntarios,usuario_idusuario
+            """SELECT idsesion_voluntarios,proyectos_idproyecto,usuario_idusuario
                FROM sesiones_asistencia_voluntarios
                WHERE idsesion_voluntarios=%s FOR UPDATE""",
             (sesion_id,),
@@ -68,7 +68,7 @@ def guardar(mysql):
         if sesion is None:
             mysql.connection.rollback()
             return jsonify(error="La sesión no existe"), 404
-        if g.rol_actual not in GESTORES and sesion[1] != g.usuario_actual["idusuario"]:
+        if g.rol_actual not in GESTORES and sesion[2] != g.usuario_actual["idusuario"]:
             mysql.connection.rollback()
             return jsonify(codigo="sin_permisos", error="No podés modificar la asistencia de otro usuario."), 403
 
@@ -93,6 +93,18 @@ def guardar(mysql):
                       if str(fila[1]).strip().lower() == "voluntario"}
         if not set(marcas).issubset(permitidos):
             raise ValueError("Hay usuarios que no son voluntarios activos.")
+
+        cursor.execute("""
+            SELECT u.idusuario
+            FROM usuario u
+            INNER JOIN usuario_proyecto up ON up.usuario_idusuario=u.idusuario
+            WHERE up.proyectos_idproyecto=%s
+              AND u.activo=1
+              AND LOWER(TRIM(u.perfil))='voluntario'
+        """, (sesion[1],))
+        permitidos = {fila[0] for fila in cursor.fetchall()}
+        if not set(marcas).issubset(permitidos):
+            raise ValueError("Hay voluntarios que no pertenecen al proyecto.")
 
         for usuario_id, presente in marcas.items():
             cursor.execute(
