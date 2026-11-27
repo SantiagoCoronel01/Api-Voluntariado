@@ -13,6 +13,7 @@ from uuid import uuid4
 import os
 import asistencias
 import asistencias_voluntarios
+import auditoria
 import cuentas
 import consultas
 from anuncios_validacion import validar_anuncio
@@ -455,6 +456,7 @@ def insertar_anuncio():
 
 
         confirmar_transaccion(mysql)
+        auditoria.registrar(mysql, usuario, "creacion", "Anuncios", "Creó un anuncio.")
 
 
         return jsonify({
@@ -742,6 +744,7 @@ def actualizar_anuncio(id):
 
 
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "modificacion", "Anuncios", "Modificó un anuncio.")
 
 
         # =========================
@@ -866,6 +869,7 @@ def eliminar_anuncio(id):
 
 
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Anuncios", "Eliminó un anuncio.")
 
 
         if nombre_imagen:
@@ -986,6 +990,7 @@ def anadir_objeto():
         )
 
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "creacion", "Inventario", "Agregó un objeto al inventario.")
 
         return jsonify({
             "resultado": "Objeto agregado correctamente",
@@ -1169,6 +1174,7 @@ def eliminar_objeto(id):
             }), 404
 
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Inventario", "Eliminó un objeto del inventario.")
 
         return jsonify({
             "resultado": "Objeto eliminado correctamente"
@@ -1248,6 +1254,9 @@ def registrar_destinatario():
                 VALUES (%s, %s)
             """, (dni, proyecto_id))
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "creacion", "Destinatarios", "Registró un destinatario.")
+        if proyecto_id is not None:
+            auditoria.registrar(mysql, g.usuario_actual["idusuario"], "asignacion", "Destinatarios", "Asignó el destinatario a un proyecto.")
         return jsonify({"resultado": "Destinatario registrado", "dni": dni}), 201
     except Exception as e:
         mysql.connection.rollback()
@@ -1376,6 +1385,7 @@ def actualizar_destinatario(dni):
 
         cursor.execute(sql, tuple(valores))
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "modificacion", "Destinatarios", "Modificó los datos de un destinatario.")
 
         return jsonify({
             "resultado": "Destinatario actualizado correctamente",
@@ -1408,10 +1418,18 @@ def eliminar_destinatario(dni):
     sql = "DELETE FROM destinatarios WHERE dni=%s"
 
     cursor = mysql.connection.cursor()
-    cursor.execute(sql, (dni,))
-
-    mysql.connection.commit()
-    cursor.close()
+    try:
+        cursor.execute(sql, (dni,))
+        encontrado = cursor.rowcount > 0
+        mysql.connection.commit()
+        if encontrado:
+            auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Destinatarios", "Eliminó un destinatario.")
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al eliminar destinatario")
+        return jsonify({"resultado": "No se pudo eliminar el destinatario"}), 500
+    finally:
+        cursor.close()
 
     return jsonify({
         "resultado": "Destinatario eliminado correctamente"
@@ -1450,9 +1468,9 @@ def agregar_proyecto():
         """
 
         cursor.execute(sql, (nombre, descripcion, estado))
-        mysql.connection.commit()
-
         nuevo_id = cursor.lastrowid
+        mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "creacion", "Proyectos", "Creó un proyecto.")
 
         return jsonify({
             "resultado": "Proyecto agregado correctamente",
@@ -1570,9 +1588,8 @@ def actualizar_proyecto(id):
         """
 
         cursor.execute(sql, tuple(valores))
-        mysql.connection.commit()
-
-        if cursor.rowcount == 0:
+        sin_cambios = cursor.rowcount == 0
+        if sin_cambios:
             cursor.execute(
                 "SELECT idproyecto FROM proyectos WHERE idproyecto=%s",
                 (id,)
@@ -1582,6 +1599,9 @@ def actualizar_proyecto(id):
                 return jsonify({
                     "resultado": "Proyecto no encontrado"
                 }), 404
+
+        mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "modificacion", "Proyectos", "Modificó un proyecto.")
 
         return jsonify({
             "resultado": "Proyecto actualizado correctamente"
@@ -1612,13 +1632,14 @@ def eliminar_proyecto(id):
             "DELETE FROM proyectos WHERE idproyecto=%s",
             (id,)
         )
-
-        mysql.connection.commit()
-
         if cursor.rowcount == 0:
+            mysql.connection.rollback()
             return jsonify({
                 "resultado": "Proyecto no encontrado"
             }), 404
+
+        mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Proyectos", "Eliminó un proyecto.")
 
         return jsonify({
             "resultado": "Proyecto eliminado correctamente"
@@ -1678,6 +1699,7 @@ def asignar_destinatario_proyecto():
     ))
 
     mysql.connection.commit()
+    auditoria.registrar(mysql, g.usuario_actual["idusuario"], "asignacion", "Destinatarios", "Asignó un destinatario a un proyecto.")
     cursor.close()
 
     return jsonify({
@@ -1770,10 +1792,19 @@ def actualizar_destinatario_proyecto(id):
     valores.append(id)
 
     cursor = mysql.connection.cursor()
-    cursor.execute(sql, tuple(valores))
-
-    mysql.connection.commit()
-    cursor.close()
+    try:
+        cursor.execute("SELECT id FROM destinatario_proyecto WHERE id=%s", (id,))
+        existe = cursor.fetchone() is not None
+        cursor.execute(sql, tuple(valores))
+        mysql.connection.commit()
+        if existe:
+            auditoria.registrar(mysql, g.usuario_actual["idusuario"], "asignacion", "Destinatarios", "Actualizó una asignación de proyecto.")
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al actualizar asignación")
+        return jsonify({"resultado": "No se pudo actualizar la asignación"}), 500
+    finally:
+        cursor.close()
 
     return jsonify({
         "resultado": "Asignación actualizada correctamente"
@@ -1787,14 +1818,18 @@ def actualizar_destinatario_proyecto(id):
 def eliminar_destinatario_proyecto(id):
 
     cursor = mysql.connection.cursor()
-
-    cursor.execute(
-        "DELETE FROM destinatario_proyecto WHERE id=%s",
-        (id,)
-    )
-
-    mysql.connection.commit()
-    cursor.close()
+    try:
+        cursor.execute("DELETE FROM destinatario_proyecto WHERE id=%s", (id,))
+        encontrado = cursor.rowcount > 0
+        mysql.connection.commit()
+        if encontrado:
+            auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Destinatarios", "Eliminó una asignación de proyecto.")
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al eliminar asignación")
+        return jsonify({"resultado": "No se pudo eliminar la asignación"}), 500
+    finally:
+        cursor.close()
 
     return jsonify({
         "resultado": "Asignación eliminada correctamente"
@@ -2260,6 +2295,16 @@ def historial_asistencia_voluntarios(idproyecto):
 @app.get("/traer_asignaciones")
 def traer_asignaciones():
     return consultas.asignaciones(mysql)
+
+
+@app.get("/traer_movimientos")
+@cross_origin()
+def traer_movimientos():
+    try:
+        return jsonify(auditoria.consultar(mysql)), 200
+    except Exception:
+        app.logger.exception("Error al consultar movimientos")
+        return jsonify(resultado="No se pudieron cargar los movimientos."), 503
 
 @app.before_request
 def validar_cuerpo_json():

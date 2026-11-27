@@ -1,8 +1,9 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from flask import current_app, jsonify, request
+from flask import current_app, g, jsonify, request
 from cuentas import entero
 from anuncios_validacion import normalizar_tipo_evento
+import auditoria
 
 
 def anuncios(mysql):
@@ -113,6 +114,7 @@ def actualizar_objeto(mysql, idobjeto):
         cursor.execute("SELECT cantidad FROM inventario WHERE idRegistro_objetos=%s", (idobjeto,))
         cantidad_final = cursor.fetchone()[0]
         mysql.connection.commit()
+        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "modificacion", "Inventario", "Modificó un objeto del inventario.")
         return jsonify(resultado="Objeto actualizado correctamente", cantidad=cantidad_final)
     except ValueError as error:
         return jsonify(error=str(error)), 400

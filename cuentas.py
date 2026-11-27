@@ -2,6 +2,7 @@
 from flask import current_app, g, jsonify, request
 from credenciales import comprobar_clave, crear_hash, es_hash, validar_clave
 from seguridad import GESTORES, ROLES, emitir_token, normalizar_rol, revocar_sesiones
+import auditoria
 
 
 def datos_json():
@@ -69,7 +70,10 @@ def registrar(mysql):
             return jsonify(resultado="El correo ya está registrado"), 409
         cursor.execute("INSERT INTO usuario (nombre,apellido,mail,clave,perfil,activo) VALUES (%s,%s,%s,%s,%s,%s)",
                        (nombre, apellido, mail, crear_hash(clave), perfil, activo))
+        id_creado = cursor.lastrowid
         mysql.connection.commit()
+        actor_id = getattr(g, "usuario_actual", {}).get("idusuario", id_creado)
+        auditoria.registrar(mysql, actor_id, "creacion", "Usuarios", "Registró un usuario.")
         return jsonify(resultado="Usuario registrado. Pendiente de activación." if not activo else "Usuario registrado y activo."), 201
     except ValueError as error:
         return jsonify(resultado=str(error)), 400
@@ -127,6 +131,13 @@ def modificar(mysql, idusuario, estado=None, eliminar=False):
         if eliminar or estado is not None or any(c in datos for c in ("clave", "perfil", "mail", "activo")):
             revocar_sesiones(cursor, idusuario)
         mysql.connection.commit()
+        auditoria.registrar(
+            mysql,
+            g.usuario_actual["idusuario"],
+            "eliminacion" if eliminar else "modificacion",
+            "Usuarios",
+            "Eliminó un usuario." if eliminar else "Modificó un usuario.",
+        )
         return jsonify(resultado="Usuario eliminado correctamente" if eliminar else "Usuario actualizado correctamente")
     except ValueError as error:
         return jsonify(resultado=str(error)), 400
@@ -168,6 +179,7 @@ def cambiar_clave(mysql):
         cursor.execute("UPDATE usuario SET clave=%s WHERE idusuario=%s", (crear_hash(nueva), idusuario))
         cursor.execute("UPDATE sesiones_usuario SET revocada=1 WHERE idusuario=%s AND token_hash<>%s", (idusuario, g.token_hash))
         mysql.connection.commit()
+        auditoria.registrar(mysql, idusuario, "modificacion", "Usuarios", "Cambió su contraseña.")
         return jsonify(resultado="Contraseña actualizada correctamente.")
     except ValueError as error:
         return jsonify(resultado=str(error)), 400

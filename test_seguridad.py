@@ -51,7 +51,7 @@ class SeguridadTest(unittest.TestCase):
         self.assertEqual(actualizacion.args[1][1], 9)
         self.assertTrue(comprobar_clave(actualizacion.args[1][0], 'NuevaSegura9!'))
         self.assertTrue(any('token_hash<>%s' in c.args[0] for c in self.cursor.execute.call_args_list))
-        self.mysql.connection.commit.assert_called_once()
+        self.assertEqual(self.mysql.connection.commit.call_count, 2)
 
     def test_cambiar_clave_rechaza_actual_incorrecta_sin_cerrar_sesion(self):
         self.cursor.fetchone.side_effect = [self.fila, ('1234', 1, 1)]
@@ -154,6 +154,7 @@ class SeguridadTest(unittest.TestCase):
     def test_voluntario_puede_leer_y_pasar_asistencia(self):
         permitidos = {
             "listar_anuncios": ("GET", "/traer_anuncios"),
+            "traer_movimientos": ("GET", "/traer_movimientos"),
             "traer_proyectos": ("GET", "/traer_proyectos"),
             "traer_inventario": ("GET", "/traer_inventario"),
             "traer_destinatarios_proyecto": ("GET", "/traer_destinatarios_proyecto/1"),
@@ -164,6 +165,45 @@ class SeguridadTest(unittest.TestCase):
         for endpoint, (metodo, ruta) in permitidos.items():
             with self.subTest(ruta=ruta), patch.dict(self.app.view_functions, {endpoint: lambda **kwargs: ("permitido", 200)}):
                 self.assertEqual(self.cliente.open(ruta, method=metodo, headers=self.headers).status_code, 200)
+
+    def test_movimientos_exige_sesion_y_devuelve_el_actor(self):
+        self.assertEqual(self.cliente.get("/traer_movimientos").status_code, 401)
+        self.cursor.fetchall.return_value = [
+            (3, 9, "Ana Perez", "creacion", "Proyectos", "Creó un proyecto.", "2026-11-27 10:30:00")
+        ]
+        respuesta = self.cliente.get("/traer_movimientos", headers=self.headers)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json[0]["usuario_idusuario"], 9)
+        self.assertEqual(respuesta.json[0]["usuario"], "Ana Perez")
+        self.assertEqual(respuesta.json[0]["fecha"], "2026-11-27 10:30:00")
+
+    def test_alta_de_proyecto_audita_una_sola_vez_con_el_actor_autenticado(self):
+        self.cursor.fetchone.return_value = (*self.fila[:4], "referente", 1, 1)
+        self.cursor.lastrowid = 32
+        respuesta = self.cliente.post(
+            "/nuevo_proyecto", headers=self.headers,
+            json={"nombre": "Huerta", "descripcion": "Actividad", "estado": "Activo"},
+        )
+        self.assertEqual(respuesta.status_code, 201)
+        registros = [
+            llamada for llamada in self.cursor.execute.call_args_list
+            if "INSERT INTO registro_movimientos" in llamada.args[0]
+        ]
+        self.assertEqual(len(registros), 1)
+        self.assertEqual(registros[0].args[1], (9, "creacion", "Proyectos", "Creó un proyecto."))
+
+    def test_asignacion_repetida_no_crea_un_movimiento_adicional(self):
+        gestor = (*self.fila[:4], "referente", 1, 1)
+        self.cursor.fetchone.side_effect = [gestor, (14,)]
+        respuesta = self.cliente.post(
+            "/asignar_destinatario_proyecto", headers=self.headers,
+            json={"destinatarios_dni": 123, "proyectos_idproyecto": 8},
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(any(
+            "INSERT INTO registro_movimientos" in llamada.args[0]
+            for llamada in self.cursor.execute.call_args_list
+        ))
 
     def test_gestores_conservan_operaciones_y_el_rol_se_consulta_de_nuevo(self):
         for rol in ("administrador", "referente", " ADMIN "):
@@ -210,6 +250,23 @@ class SeguridadTest(unittest.TestCase):
         })
         self.assertEqual(respuesta.status_code, 400)
         self.mysql.connection.commit.assert_not_called()
+
+    def test_registro_exitoso_audita_con_el_id_creado_y_sin_guardar_datos_privados(self):
+        self.cursor.fetchone.return_value = None
+        self.cursor.lastrowid = 21
+        respuesta = self.cliente.post("/nuevo_usuario_voluntariado", json={
+            "nombre": "Ana", "apellido": "Perez", "mail": "ana@example.test",
+            "clave": "PruebaSegura9!", "perfil": "voluntario",
+        })
+        self.assertEqual(respuesta.status_code, 201)
+        registro = next(
+            llamada for llamada in self.cursor.execute.call_args_list
+            if "INSERT INTO registro_movimientos" in llamada.args[0]
+        )
+        self.assertEqual(registro.args[1][0], 21)
+        self.assertEqual(registro.args[1][1:3], ("creacion", "Usuarios"))
+        self.assertNotIn("PruebaSegura9!", str(registro.args[1]))
+        self.assertNotIn("ana@example.test", str(registro.args[1]))
 
     def test_login_emite_token_y_no_devuelve_la_clave(self):
         self.cursor.fetchone.return_value = (9, "Ana", "Perez", "ana@example.test", "no-real", "voluntario", 1)

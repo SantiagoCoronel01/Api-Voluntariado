@@ -10,7 +10,7 @@ LECTURAS_VOLUNTARIO = {
     "sesion_actual", "listar_anuncios", "traer_proyectos", "traer_inventario",
     "traer_inventario_proyecto", "traer_destinatarios_proyecto", "traer_sesiones",
     "traer_sesion", "traer_asistencias", "traer_usuarios_voluntariado",
-    "historial_asistencia_voluntarios",
+    "historial_asistencia_voluntarios", "traer_movimientos",
 }
 ESCRITURAS_VOLUNTARIO = {
     "nueva_sesion", "guardar_asistencia", "nueva_sesion_voluntarios",
