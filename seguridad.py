@@ -9,9 +9,13 @@ ROLES = GESTORES | {"voluntario"}
 LECTURAS_VOLUNTARIO = {
     "sesion_actual", "listar_anuncios", "traer_proyectos", "traer_inventario",
     "traer_inventario_proyecto", "traer_destinatarios_proyecto", "traer_sesiones",
-    "traer_sesion", "traer_asistencias",
+    "traer_sesion", "traer_asistencias", "traer_usuarios_voluntariado",
+    "historial_asistencia_voluntarios",
 }
-ESCRITURAS_VOLUNTARIO = {"nueva_sesion", "guardar_asistencia", "cerrar_sesion", "cambiar_clave"}
+ESCRITURAS_VOLUNTARIO = {
+    "nueva_sesion", "guardar_asistencia", "nueva_sesion_voluntarios",
+    "guardar_asistencia_voluntarios", "cerrar_sesion", "cambiar_clave",
+}
 
 
 def normalizar_rol(valor):

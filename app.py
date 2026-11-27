@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import os
 import asistencias
+import asistencias_voluntarios
 import cuentas
 import consultas
 from anuncios_validacion import validar_anuncio
@@ -2233,55 +2234,24 @@ def eliminar_sesion(idsesion):
         cursor.close()
 
 
-############################ TRAER ASISTENCIAS DE UNA SESION ############################
-'''
-@app.route("/traer_asistencias/int:idsesion", methods=["GET"])
+####################### GESTION SESIONES DE ASISTENCIA DE VOLUNTARIOS #######################
+
+@app.route("/nueva_sesion_voluntarios", methods=["POST"])
 @cross_origin()
-def traer_asistencias(idsesion):
+def nueva_sesion_voluntarios():
+    return asistencias_voluntarios.crear(mysql)
 
-    sql = """
-    SELECT
-        a.id,
-        a.sesiones_idsesion,
-        a.destinatarios_dni,
-        CONCAT(d.apellidos, ', ', d.nombres),
-        a.presente
-    FROM asistencia a
-    INNER JOIN destinatarios d
-        ON a.destinatarios_dni = d.dni
-    WHERE a.sesiones_idsesion=%s
-    ORDER BY d.apellidos, d.nombres
-    """
 
-    cursor = mysql.connection.cursor()
-    cursor.execute(sql, (idsesion,))
+@app.route("/guardar_asistencia_voluntarios", methods=["POST"])
+@cross_origin()
+def guardar_asistencia_voluntarios():
+    return asistencias_voluntarios.guardar(mysql)
 
-    resultado = cursor.fetchall()
 
-    cursor.close()
-
-    if len(resultado) == 0:
-        return jsonify({
-            "mensaje": "No hay asistencias para esta sesion"
-        })
-
-    asistencias = []
-
-    for i in resultado:
-
-        asistencias.append({
-
-            "id": i[0],
-            "sesiones_idsesion": i[1],
-            "dni": i[2],
-            "nombre": i[3],
-            "presente": i[4]
-
-        })
-
-    return jsonify(asistencias)
-'''
-
+@app.route("/historial_asistencia_voluntarios/<int:idproyecto>", methods=["GET"])
+@cross_origin()
+def historial_asistencia_voluntarios(idproyecto):
+    return asistencias_voluntarios.historial(mysql, idproyecto)
 # =========================================================
 # INICIO
 # =========================================================
@@ -2299,6 +2269,7 @@ def validar_cuerpo_json():
 
 app.view_functions["insertar_anuncio"] = idempotente(mysql, "crear_anuncio")(app.view_functions["insertar_anuncio"])
 app.view_functions["nueva_sesion"] = idempotente(mysql, "crear_asistencia")(app.view_functions["nueva_sesion"])
+app.view_functions["nueva_sesion_voluntarios"] = idempotente(mysql, "crear_asistencia_voluntarios")(app.view_functions["nueva_sesion_voluntarios"])
 
 if __name__ == "__main__":
 
