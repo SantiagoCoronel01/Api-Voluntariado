@@ -59,7 +59,7 @@ def guardar(mysql):
 
         cursor = mysql.connection.cursor()
         cursor.execute(
-            """SELECT idsesion_voluntarios,proyectos_idproyecto,usuario_idusuario
+            """SELECT idsesion_voluntarios,proyectos_idproyecto,usuario_idusuario,fecha
                FROM sesiones_asistencia_voluntarios
                WHERE idsesion_voluntarios=%s FOR UPDATE""",
             (sesion_id,),
@@ -73,8 +73,8 @@ def guardar(mysql):
             return jsonify(codigo="sin_permisos", error="No podés modificar la asistencia de otro usuario."), 403
 
         cursor.execute(
-            """SELECT usuario_idusuario,presente
-               FROM asistencia_voluntarios
+            """SELECT usuario_id,presente
+               FROM asistencia_voluntario
                WHERE sesiones_idsesion_voluntarios=%s""",
             (sesion_id,),
         )
@@ -108,10 +108,10 @@ def guardar(mysql):
 
         for usuario_id, presente in marcas.items():
             cursor.execute(
-                """INSERT INTO asistencia_voluntarios
-                   (sesiones_idsesion_voluntarios,usuario_idusuario,presente)
-                   VALUES (%s,%s,%s)""",
-                (sesion_id, usuario_id, presente),
+                """INSERT INTO asistencia_voluntario
+                   (sesiones_idsesion_voluntarios,usuario_id,fecha,presente)
+                   VALUES (%s,%s,%s,%s)""",
+                (sesion_id, usuario_id, sesion[3], presente),
             )
         mysql.connection.commit()
         return jsonify(resultado="Asistencia guardada correctamente",
@@ -133,8 +133,8 @@ def historial(mysql, proyecto_id):
     cursor = mysql.connection.cursor()
     try:
         cursor.execute(
-            """SELECT av.usuario_idusuario,av.presente,s.fecha
-               FROM asistencia_voluntarios av
+            """SELECT av.usuario_id,av.presente,s.fecha,s.idsesion_voluntarios
+               FROM asistencia_voluntario av
                INNER JOIN sesiones_asistencia_voluntarios s
                  ON s.idsesion_voluntarios=av.sesiones_idsesion_voluntarios
                WHERE s.proyectos_idproyecto=%s
@@ -147,11 +147,113 @@ def historial(mysql, proyecto_id):
                 "usuarioId": fila[0],
                 "presente": fila[1],
                 "fecha": fila[2].isoformat() if fila[2] else None,
+                "sesionId": fila[3],
             }
             for fila in filas
         ]), 200
     except Exception:
         current_app.logger.exception("No se pudo consultar el historial de voluntarios")
         return jsonify(error="No se pudo consultar el historial de asistencia."), 500
+    finally:
+        cursor.close()
+
+
+def sesiones(mysql, proyecto_id):
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute(
+            """SELECT s.idsesion_voluntarios,s.fecha,s.proyectos_idproyecto,
+                      s.usuario_idusuario,u.nombre
+               FROM sesiones_asistencia_voluntarios s
+               LEFT JOIN usuario u ON u.idusuario=s.usuario_idusuario
+               WHERE s.proyectos_idproyecto=%s
+               ORDER BY s.fecha DESC,s.idsesion_voluntarios DESC""",
+            (proyecto_id,),
+        )
+        return jsonify([{
+            "idsesion": fila[0],
+            "fecha": fila[1].isoformat() if fila[1] else None,
+            "proyectos_idproyecto": fila[2],
+            "usuario_idusuario": fila[3],
+            "usuario": fila[4],
+        } for fila in cursor.fetchall()]), 200
+    except Exception:
+        current_app.logger.exception("No se pudieron consultar sesiones de voluntarios")
+        return jsonify(error="No se pudieron consultar las sesiones."), 500
+    finally:
+        cursor.close()
+
+
+def detalle(mysql, sesion_id):
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute(
+            """SELECT av.id,av.sesiones_idsesion_voluntarios,
+                      av.usuario_id,u.nombre,u.apellido,av.presente
+               FROM asistencia_voluntario av
+               INNER JOIN usuario u ON u.idusuario=av.usuario_id
+               WHERE av.sesiones_idsesion_voluntarios=%s
+               ORDER BY u.apellido,u.nombre""",
+            (sesion_id,),
+        )
+        return jsonify([{
+            "id": fila[0], "sesiones_idsesion": fila[1], "dni": fila[2],
+            "nombre": " ".join(part for part in (fila[4], fila[3]) if part),
+            "presente": fila[5],
+        } for fila in cursor.fetchall()]), 200
+    except Exception:
+        current_app.logger.exception("No se pudo consultar asistencia de voluntarios")
+        return jsonify(error="No se pudo consultar la asistencia."), 500
+    finally:
+        cursor.close()
+
+
+def actualizar(mysql, asistencia_id):
+    datos = datos_json()
+    presente = datos.get("presente")
+    if presente not in (0, 1, False, True):
+        return jsonify(error="El estado debe ser Presente o Ausente."), 400
+    if g.rol_actual not in GESTORES:
+        return jsonify(codigo="sin_permisos", error="Solo un referente puede corregir asistencias guardadas."), 403
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("UPDATE asistencia_voluntario SET presente=%s WHERE id=%s", (int(presente), asistencia_id))
+        if cursor.rowcount == 0:
+            cursor.execute("SELECT id FROM asistencia_voluntario WHERE id=%s", (asistencia_id,))
+            if cursor.fetchone() is None:
+                return jsonify(error="Asistencia no encontrada."), 404
+        mysql.connection.commit()
+        return jsonify(resultado="Asistencia actualizada correctamente."), 200
+    except Exception:
+        mysql.connection.rollback()
+        current_app.logger.exception("No se pudo actualizar asistencia de voluntario")
+        return jsonify(error="No se pudo actualizar la asistencia."), 500
+    finally:
+        cursor.close()
+
+
+def eliminar_sesion(mysql, sesion_id):
+    if g.rol_actual not in GESTORES:
+        return jsonify(codigo="sin_permisos", error="Solo un referente puede eliminar sesiones guardadas."), 403
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT fecha FROM sesiones_asistencia_voluntarios WHERE idsesion_voluntarios=%s",
+            (sesion_id,),
+        )
+        sesion = cursor.fetchone()
+        if sesion is None:
+            return jsonify(error="Sesión no encontrada."), 404
+        cursor.execute("DELETE FROM asistencia_voluntario WHERE sesiones_idsesion_voluntarios=%s", (sesion_id,))
+        cursor.execute("DELETE FROM sesiones_asistencia_voluntarios WHERE idsesion_voluntarios=%s", (sesion_id,))
+        if cursor.rowcount == 0:
+            mysql.connection.rollback()
+            return jsonify(error="Sesión no encontrada."), 404
+        mysql.connection.commit()
+        return jsonify(resultado="Sesión eliminada correctamente."), 200
+    except Exception:
+        mysql.connection.rollback()
+        current_app.logger.exception("No se pudo eliminar sesión de voluntarios")
+        return jsonify(error="No se pudo eliminar la sesión."), 500
     finally:
         cursor.close()

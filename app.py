@@ -2287,6 +2287,30 @@ def guardar_asistencia_voluntarios():
 @cross_origin()
 def historial_asistencia_voluntarios(idproyecto):
     return asistencias_voluntarios.historial(mysql, idproyecto)
+
+
+@app.route("/traer_sesiones_voluntarios/<int:idproyecto>", methods=["GET"])
+@cross_origin()
+def traer_sesiones_voluntarios(idproyecto):
+    return asistencias_voluntarios.sesiones(mysql, idproyecto)
+
+
+@app.route("/traer_asistencias_voluntarios/<int:idsesion>", methods=["GET"])
+@cross_origin()
+def traer_asistencias_voluntarios(idsesion):
+    return asistencias_voluntarios.detalle(mysql, idsesion)
+
+
+@app.route("/actualizar_asistencia_voluntarios/<int:id>", methods=["PUT"])
+@cross_origin()
+def actualizar_asistencia_voluntarios(id):
+    return asistencias_voluntarios.actualizar(mysql, id)
+
+
+@app.route("/eliminar_sesion_voluntarios/<int:idsesion>", methods=["DELETE"])
+@cross_origin()
+def eliminar_sesion_voluntarios(idsesion):
+    return asistencias_voluntarios.eliminar_sesion(mysql, idsesion)
 # =========================================================
 # INICIO
 # =========================================================

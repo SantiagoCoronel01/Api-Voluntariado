@@ -10,16 +10,21 @@ CREATE TABLE IF NOT EXISTS sesiones_asistencia_voluntarios (
     INDEX idx_sesion_voluntarios_usuario (usuario_idusuario)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS asistencia_voluntarios (
-    idasistencia_voluntarios INT NOT NULL AUTO_INCREMENT,
-    sesiones_idsesion_voluntarios INT NOT NULL,
-    usuario_idusuario INT NOT NULL,
+CREATE TABLE IF NOT EXISTS asistencia_voluntario (
+    id INT NOT NULL AUTO_INCREMENT,
+    sesiones_idsesion_voluntarios INT NULL,
+    usuario_id INT NOT NULL,
+    fecha DATETIME NOT NULL,
     presente TINYINT NOT NULL,
-    PRIMARY KEY (idasistencia_voluntarios),
-    UNIQUE KEY uq_asistencia_voluntario_sesion (sesiones_idsesion_voluntarios, usuario_idusuario),
-    INDEX idx_asistencia_voluntario_usuario (usuario_idusuario),
-    CONSTRAINT ck_asistencia_voluntarios_presente CHECK (presente IN (0,1)),
-    CONSTRAINT fk_asistencia_voluntarios_sesion
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_asistencia_voluntario_sesion_usuario (sesiones_idsesion_voluntarios, usuario_id),
+    INDEX idx_asistencia_voluntario_fecha (fecha),
+    INDEX idx_asistencia_voluntario_usuario_fecha (usuario_id, fecha),
+    CONSTRAINT ck_asistencia_voluntario_presente CHECK (presente IN (0,1)),
+    CONSTRAINT fk_asistencia_voluntario_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(idusuario)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_asistencia_voluntario_sesion
         FOREIGN KEY (sesiones_idsesion_voluntarios)
         REFERENCES sesiones_asistencia_voluntarios(idsesion_voluntarios)
         ON DELETE CASCADE
