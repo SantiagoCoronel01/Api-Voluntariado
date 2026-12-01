@@ -204,7 +204,9 @@ class SeguridadTest(unittest.TestCase):
             if "INSERT INTO registro_movimientos" in llamada.args[0]
         ]
         self.assertEqual(len(registros), 1)
-        self.assertEqual(registros[0].args[1], (9, "Ana Perez", "creacion", "Proyectos", "Creó un proyecto."))
+        self.assertEqual(registros[0].args[1], (
+            9, "Ana Perez", "creacion", "Proyectos", 'Creó el proyecto "Huerta".'
+        ))
 
     def test_eliminar_proyecto_guarda_su_nombre_en_el_movimiento(self):
         gestor = (*self.fila[:4], "referente", 1, 1)

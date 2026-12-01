@@ -1470,7 +1470,13 @@ def agregar_proyecto():
         cursor.execute(sql, (nombre, descripcion, estado))
         nuevo_id = cursor.lastrowid
         mysql.connection.commit()
-        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "creacion", "Proyectos", "Creó un proyecto.")
+        auditoria.registrar(
+            mysql,
+            g.usuario_actual["idusuario"],
+            "creacion",
+            "Proyectos",
+            f'Creó el proyecto "{nombre}".',
+        )
 
         return jsonify({
             "resultado": "Proyecto agregado correctamente",
