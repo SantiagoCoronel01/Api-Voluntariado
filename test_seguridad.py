@@ -177,6 +177,20 @@ class SeguridadTest(unittest.TestCase):
         self.assertEqual(respuesta.json[0]["usuario"], "Ana Perez")
         self.assertEqual(respuesta.json[0]["fecha"], "2026-11-27T10:30:00+00:00")
 
+    def test_limpiar_movimientos_requiere_gestor_y_conserva_actor_en_auditoria(self):
+        self.assertEqual(self.cliente.delete("/limpiar_movimientos", headers=self.headers).status_code, 403)
+        self.cursor.execute.reset_mock()
+        gestor = (*self.fila[:4], "referente", 1, 1)
+        self.cursor.fetchone.return_value = gestor
+        self.cursor.rowcount = 4
+        respuesta = self.cliente.delete("/limpiar_movimientos", headers=self.headers)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json["eliminados"], 4)
+        registros = [c for c in self.cursor.execute.call_args_list if "INSERT INTO registro_movimientos" in c.args[0]]
+        self.assertEqual(len(registros), 1)
+        self.assertEqual(registros[0].args[1][0:2], (9, "Ana Perez"))
+        self.assertIn("4 registros eliminados", registros[0].args[1][4])
+
     def test_alta_de_proyecto_audita_una_sola_vez_con_el_actor_autenticado(self):
         self.cursor.fetchone.return_value = (*self.fila[:4], "referente", 1, 1)
         self.cursor.lastrowid = 32
@@ -191,6 +205,21 @@ class SeguridadTest(unittest.TestCase):
         ]
         self.assertEqual(len(registros), 1)
         self.assertEqual(registros[0].args[1], (9, "Ana Perez", "creacion", "Proyectos", "Creó un proyecto."))
+
+    def test_eliminar_proyecto_guarda_su_nombre_en_el_movimiento(self):
+        gestor = (*self.fila[:4], "referente", 1, 1)
+        self.cursor.fetchone.side_effect = [gestor, ("Huerta comunitaria",)]
+        self.cursor.rowcount = 1
+        respuesta = self.cliente.delete("/eliminar_proyecto/32", headers=self.headers)
+        self.assertEqual(respuesta.status_code, 200)
+        registro = next(
+            llamada for llamada in self.cursor.execute.call_args_list
+            if "INSERT INTO registro_movimientos" in llamada.args[0]
+        )
+        self.assertEqual(registro.args[1][1:], (
+            "Ana Perez", "eliminacion", "Proyectos",
+            'Eliminó el proyecto "Huerta comunitaria".',
+        ))
 
     def test_asignacion_repetida_no_crea_un_movimiento_adicional(self):
         gestor = (*self.fila[:4], "referente", 1, 1)

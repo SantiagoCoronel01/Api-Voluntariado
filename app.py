@@ -1629,6 +1629,15 @@ def eliminar_proyecto(id):
 
     try:
         cursor.execute(
+            "SELECT nombre FROM proyectos WHERE idproyecto=%s",
+            (id,)
+        )
+        proyecto = cursor.fetchone()
+        if proyecto is None:
+            return jsonify({"resultado": "Proyecto no encontrado"}), 404
+        nombre_proyecto = proyecto[0]
+
+        cursor.execute(
             "DELETE FROM proyectos WHERE idproyecto=%s",
             (id,)
         )
@@ -1639,7 +1648,13 @@ def eliminar_proyecto(id):
             }), 404
 
         mysql.connection.commit()
-        auditoria.registrar(mysql, g.usuario_actual["idusuario"], "eliminacion", "Proyectos", "Eliminó un proyecto.")
+        auditoria.registrar(
+            mysql,
+            g.usuario_actual["idusuario"],
+            "eliminacion",
+            "Proyectos",
+            f'Eliminó el proyecto "{nombre_proyecto}".',
+        )
 
         return jsonify({
             "resultado": "Proyecto eliminado correctamente"
@@ -2329,6 +2344,40 @@ def traer_movimientos():
     except Exception:
         app.logger.exception("Error al consultar movimientos")
         return jsonify(resultado="No se pudieron cargar los movimientos."), 503
+
+
+@app.delete("/limpiar_movimientos")
+@cross_origin()
+def limpiar_movimientos():
+    """Remove prior history and atomically retain who requested the cleanup."""
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute("DELETE FROM registro_movimientos")
+        eliminados = cursor.rowcount
+        actor = g.usuario_actual
+        nombre = " ".join(
+            parte for parte in (actor.get("nombre"), actor.get("apellido")) if parte
+        ).strip()
+        cursor.execute(
+            """INSERT INTO registro_movimientos
+                (usuario_idusuario, usuario_nombre, accion, modulo, descripcion, fecha)
+                VALUES (%s, %s, %s, %s, %s, UTC_TIMESTAMP())""",
+            (
+                actor["idusuario"],
+                nombre,
+                "eliminacion",
+                "Movimientos",
+                f"Limpió el historial de movimientos ({eliminados} registros eliminados).",
+            ),
+        )
+        mysql.connection.commit()
+        return jsonify(resultado="Historial limpiado", eliminados=eliminados), 200
+    except Exception:
+        mysql.connection.rollback()
+        app.logger.exception("Error al limpiar el historial de movimientos")
+        return jsonify(resultado="No se pudo limpiar el historial."), 503
+    finally:
+        cursor.close()
 
 @app.before_request
 def validar_cuerpo_json():
