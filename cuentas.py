@@ -73,7 +73,10 @@ def registrar(mysql):
         id_creado = cursor.lastrowid
         mysql.connection.commit()
         actor_id = getattr(g, "usuario_actual", {}).get("idusuario", id_creado)
-        auditoria.registrar(mysql, actor_id, "creacion", "Usuarios", "Registró un usuario.")
+        auditoria.registrar(
+            mysql, actor_id, "creacion", "Usuarios", "Registró un usuario.",
+            usuario_nombre=f"{nombre} {apellido}".strip(),
+        )
         return jsonify(resultado="Usuario registrado. Pendiente de activación." if not activo else "Usuario registrado y activo."), 201
     except ValueError as error:
         return jsonify(resultado=str(error)), 400

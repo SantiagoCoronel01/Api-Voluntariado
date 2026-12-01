@@ -175,7 +175,7 @@ class SeguridadTest(unittest.TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.json[0]["usuario_idusuario"], 9)
         self.assertEqual(respuesta.json[0]["usuario"], "Ana Perez")
-        self.assertEqual(respuesta.json[0]["fecha"], "2026-11-27 10:30:00")
+        self.assertEqual(respuesta.json[0]["fecha"], "2026-11-27T10:30:00+00:00")
 
     def test_alta_de_proyecto_audita_una_sola_vez_con_el_actor_autenticado(self):
         self.cursor.fetchone.return_value = (*self.fila[:4], "referente", 1, 1)
@@ -190,7 +190,7 @@ class SeguridadTest(unittest.TestCase):
             if "INSERT INTO registro_movimientos" in llamada.args[0]
         ]
         self.assertEqual(len(registros), 1)
-        self.assertEqual(registros[0].args[1], (9, "creacion", "Proyectos", "Creó un proyecto."))
+        self.assertEqual(registros[0].args[1], (9, "Ana Perez", "creacion", "Proyectos", "Creó un proyecto."))
 
     def test_asignacion_repetida_no_crea_un_movimiento_adicional(self):
         gestor = (*self.fila[:4], "referente", 1, 1)
@@ -264,7 +264,7 @@ class SeguridadTest(unittest.TestCase):
             if "INSERT INTO registro_movimientos" in llamada.args[0]
         )
         self.assertEqual(registro.args[1][0], 21)
-        self.assertEqual(registro.args[1][1:3], ("creacion", "Usuarios"))
+        self.assertEqual(registro.args[1][1:4], ("Ana Perez", "creacion", "Usuarios"))
         self.assertNotIn("PruebaSegura9!", str(registro.args[1]))
         self.assertNotIn("ana@example.test", str(registro.args[1]))
 
