@@ -2463,6 +2463,7 @@ def eliminar_asignacion_voluntario(id):
     finally:
         cursor.close()
 
+    
 
 @app.route("/traer_voluntarios_proyecto/<int:idproyecto>", methods=["GET"])
 @cross_origin()
@@ -2482,3 +2483,71 @@ def traer_voluntarios_proyecto(idproyecto):
         return jsonify(error="No se pudieron consultar los voluntarios vinculados."), 503
     finally:
         cursor.close()
+# =========================================================
+# REGISTRAR DISPOSITIVO PARA NOTIFICACIONES PUSH
+# =========================================================
+
+@app.route("/registrar_dispositivo_fcm", methods=["POST"])
+@cross_origin()
+def registrar_dispositivo_fcm():
+
+    datos = request.get_json(silent=True) or {}
+
+    token = datos.get("token")
+    plataforma = datos.get("plataforma", "android")
+
+    # Validar token
+    if (
+        not isinstance(token, str)
+        or not token.strip()
+        or len(token) > 512
+    ):
+        return jsonify({
+            "resultado": "Token de Firebase inválido."
+        }), 400
+
+    # Validar plataforma
+    if plataforma not in ("android", "ios", "web"):
+        return jsonify({
+            "resultado": "Plataforma inválida."
+        }), 400
+
+    cursor = None
+
+    try:
+        cursor = mysql.connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO dispositivos_fcm
+                (usuario_idusuario, token, plataforma)
+            VALUES (%s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                usuario_idusuario = VALUES(usuario_idusuario),
+                plataforma = VALUES(plataforma),
+                fecha_registro = CURRENT_TIMESTAMP
+        """, (
+            g.usuario_actual["idusuario"],
+            token.strip(),
+            plataforma
+        ))
+
+        mysql.connection.commit()
+
+        return jsonify({
+            "resultado": "Dispositivo registrado correctamente."
+        }), 200
+
+    except Exception:
+        mysql.connection.rollback()
+
+        app.logger.exception(
+            "Error al registrar dispositivo FCM"
+        )
+
+        return jsonify({
+            "resultado": "No se pudo registrar el dispositivo."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()

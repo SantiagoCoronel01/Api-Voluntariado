@@ -14,10 +14,14 @@ LECTURAS_VOLUNTARIO = {
     "traer_voluntarios_proyecto", "traer_movimientos",
 }
 ESCRITURAS_VOLUNTARIO = {
-    "nueva_sesion", "guardar_asistencia", "nueva_sesion_voluntarios",
-    "guardar_asistencia_voluntarios", "cerrar_sesion", "cambiar_clave",
+    "nueva_sesion",
+    "guardar_asistencia",
+    "nueva_sesion_voluntarios",
+    "guardar_asistencia_voluntarios",
+    "cerrar_sesion",
+    "cambiar_clave",
+    "registrar_dispositivo_fcm",
 }
-
 
 def normalizar_rol(valor):
     return str(valor or "").strip().lower()
