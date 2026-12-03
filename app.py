@@ -59,58 +59,96 @@ if firebase_credentials:
 
     except Exception:
         app.logger.exception("Error al inicializar Firebase Admin.")
-        raise
 else:
     app.logger.warning("No se encontró FIREBASE_CREDENTIALS.")
 
-    def enviar_notificacion_anuncio(titulo, descripcion):
-        if not firebase_admin._apps:
-            app.logger.warning("Firebase Admin no está inicializado.")
+def enviar_notificacion_anuncio(titulo, descripcion):
+    if not firebase_admin._apps:
+        app.logger.warning("Firebase Admin no está inicializado.")
         return
 
     cursor = None
 
     try:
         cursor = mysql.connection.cursor()
-
         cursor.execute("""
-            SELECT token
+            SELECT id, token
             FROM dispositivos_fcm
         """)
-
         dispositivos = cursor.fetchall()
 
         for dispositivo in dispositivos:
-            token = dispositivo[0]
+            dispositivo_id, token = dispositivo
 
-            mensaje = messaging.Message(
-                notification=messaging.Notification(
-                    title="Nuevo anuncio: " + titulo,
-                    body=descripcion[:180]
-                ),
-                token=token
-            )
+            if not token:
+                app.logger.warning(
+                    "El dispositivo FCM %s no tiene un token válido; se eliminará.",
+                    dispositivo_id
+                )
+                try:
+                    cursor.execute(
+                        "DELETE FROM dispositivos_fcm WHERE id = %s",
+                        (dispositivo_id,)
+                    )
+                    mysql.connection.commit()
+                except Exception:
+                    mysql.connection.rollback()
+                    app.logger.exception(
+                        "No se pudo eliminar el dispositivo FCM %s.",
+                        dispositivo_id
+                    )
+                continue
 
             try:
+                mensaje = messaging.Message(
+                    notification=messaging.Notification(
+                        title="Nuevo anuncio: " + titulo,
+                        body=descripcion[:180]
+                    ),
+                    token=token
+                )
                 respuesta = messaging.send(mensaje)
                 app.logger.info(
                     "Notificación enviada correctamente: %s",
                     respuesta
                 )
-
+            except (
+                messaging.UnregisteredError,
+                messaging.SenderIdMismatchError
+            ):
+                app.logger.warning(
+                    "El token FCM del dispositivo %s está vencido o no es válido; se eliminará.",
+                    dispositivo_id
+                )
+                try:
+                    cursor.execute(
+                        "DELETE FROM dispositivos_fcm WHERE id = %s",
+                        (dispositivo_id,)
+                    )
+                    mysql.connection.commit()
+                except Exception:
+                    mysql.connection.rollback()
+                    app.logger.exception(
+                        "No se pudo eliminar el dispositivo FCM %s.",
+                        dispositivo_id
+                    )
             except Exception:
                 app.logger.exception(
-                    "No se pudo enviar una notificación a un dispositivo."
+                    "No se pudo enviar una notificación al dispositivo %s.",
+                    dispositivo_id
                 )
-
     except Exception:
         app.logger.exception(
             "Error al consultar los dispositivos registrados."
         )
-
     finally:
         if cursor is not None:
-            cursor.close()
+            try:
+                cursor.close()
+            except Exception:
+                app.logger.exception(
+                    "No se pudo cerrar el cursor de notificaciones."
+                )
 # =========================================================
 # IMAGENES DE ANUNCIOS
 # =========================================================
