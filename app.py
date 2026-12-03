@@ -55,7 +55,7 @@ if firebase_credentials:
         if not firebase_admin._apps:
             firebase_admin.initialize_app(credencial)
 
-        app.logger.info("Firebase Admin inicializado correctamente.")
+        app.logger.warning("Firebase Admin inicializado correctamente.")
 
     except Exception:
         app.logger.exception("Error al inicializar Firebase Admin.")
