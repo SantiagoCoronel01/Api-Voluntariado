@@ -13,7 +13,7 @@ from uuid import uuid4
 #FIREBASE ADMIN - NOTIFICACIONES PUSH
 import json
 import firebase_admin
-from firebase_admin import credentials
+from firebase_admin import credentials, messaging
 
 import os
 import asistencias
@@ -62,6 +62,55 @@ if firebase_credentials:
         raise
 else:
     app.logger.warning("No se encontró FIREBASE_CREDENTIALS.")
+
+    def enviar_notificacion_anuncio(titulo, descripcion):
+        if not firebase_admin._apps:
+            app.logger.warning("Firebase Admin no está inicializado.")
+        return
+
+    cursor = None
+
+    try:
+        cursor = mysql.connection.cursor()
+
+        cursor.execute("""
+            SELECT token
+            FROM dispositivos_fcm
+        """)
+
+        dispositivos = cursor.fetchall()
+
+        for dispositivo in dispositivos:
+            token = dispositivo[0]
+
+            mensaje = messaging.Message(
+                notification=messaging.Notification(
+                    title="Nuevo anuncio: " + titulo,
+                    body=descripcion[:180]
+                ),
+                token=token
+            )
+
+            try:
+                respuesta = messaging.send(mensaje)
+                app.logger.info(
+                    "Notificación enviada correctamente: %s",
+                    respuesta
+                )
+
+            except Exception:
+                app.logger.exception(
+                    "No se pudo enviar una notificación a un dispositivo."
+                )
+
+    except Exception:
+        app.logger.exception(
+            "Error al consultar los dispositivos registrados."
+        )
+
+    finally:
+        if cursor is not None:
+            cursor.close()
 # =========================================================
 # IMAGENES DE ANUNCIOS
 # =========================================================
@@ -483,8 +532,13 @@ def insertar_anuncio():
 
 
         confirmar_transaccion(mysql)
-        auditoria.registrar(mysql, usuario, "creacion", "Anuncios", "Creó un anuncio.")
-
+        auditoria.registrar(
+            mysql, 
+            usuario, 
+            "creacion", 
+            "Anuncios", 
+            "Creó un anuncio.")
+        enviar_notificacion_anuncio(titulo, descripcion)
 
         return jsonify({
 
