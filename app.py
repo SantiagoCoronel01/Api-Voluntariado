@@ -554,6 +554,8 @@ def insertar_anuncio():
     except Exception as e:
 
         mysql.connection.rollback()
+        
+        app.logger.exception("ERROR AL CREAR ANUNCIO")
 
 
         if ruta_imagen is not None and os.path.exists(
