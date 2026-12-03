@@ -10,6 +10,11 @@ from zoneinfo import ZoneInfo
 from werkzeug.utils import secure_filename
 from uuid import uuid4
 
+#FIREBASE ADMIN - NOTIFICACIONES PUSH
+import json
+import firebase_admin
+from firebase_admin import credentials
+
 import os
 import asistencias
 import asistencias_voluntarios
@@ -35,6 +40,28 @@ app.config["MYSQL_CHARSET"] = "utf8mb4"
 
 mysql = MySQL(app)
 instalar_seguridad(app, mysql)
+
+# =========================================================
+# FIREBASE ADMIN - NOTIFICACIONES PUSH
+# =========================================================
+
+firebase_credentials = os.environ.get("FIREBASE_CREDENTIALS")
+
+if firebase_credentials:
+    try:
+        datos_firebase = json.loads(firebase_credentials)
+        credencial = credentials.Certificate(datos_firebase)
+
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(credencial)
+
+        app.logger.info("Firebase Admin inicializado correctamente.")
+
+    except Exception:
+        app.logger.exception("Error al inicializar Firebase Admin.")
+        raise
+else:
+    app.logger.warning("No se encontró FIREBASE_CREDENTIALS.")
 # =========================================================
 # IMAGENES DE ANUNCIOS
 # =========================================================
